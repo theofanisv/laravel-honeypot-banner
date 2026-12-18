@@ -2,10 +2,12 @@
 
 use Illuminate\Cache\Events\CacheHit;
 use Illuminate\Cache\Events\CacheMissed;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use Theograms\HoneypotBanner\HoneypotBanner;
 use Theograms\HoneypotBanner\Models\HoneypotBan;
 use Theograms\HoneypotBanner\Tests\Support\CountingStore;
@@ -191,6 +193,39 @@ it('lets a banned IP through once it is whitelisted', function () {
     $visitor->get('/guarded')->assertOk();
 });
 
+it('keeps refusing the banned IPs, and only them, after cache:clear', function () {
+    $visitor = $this->ban(TestCase::VISITOR);
+
+    $this->artisan('cache:clear')->assertSuccessful();
+
+    $visitor->get('/guarded')->assertForbidden();
+    $this->visitingFrom('203.0.113.8')->get('/guarded')->assertOk();
+});
+
+it('fires no cache event for the bans it puts back after cache:clear', function () {
+    $visitor = $this->ban(TestCase::VISITOR);
+    Event::fake([KeyWritten::class]);
+
+    $this->artisan('cache:clear')->assertSuccessful();
+
+    Event::assertNotDispatched(KeyWritten::class);
+    $visitor->get('/guarded')->assertForbidden();
+});
+
+it('reports nothing when cache:clear runs before the table exists', function () {
+    Schema::drop('honeypot_bans');
+    $reported = [];
+    app(ExceptionHandler::class)->reportable(function (Throwable $e) use (&$reported) {
+        $reported[] = $e->getMessage();
+
+        return false;
+    });
+
+    $this->artisan('cache:clear')->assertSuccessful();
+
+    expect($reported)->toBe([]);
+});
+
 it('bans an IP again after the cache is flushed and keeps its first record', function () {
     $visitor = $this->ban(TestCase::VISITOR);
     Cache::flush();
@@ -299,4 +334,17 @@ it('lets everyone through and counts nothing while the package is disabled', fun
     $this->ban('203.0.113.8');
 
     $this->assertDatabaseCount('honeypot_bans', 1);
+});
+
+it('runs no query on cache:clear while the package is disabled', function () {
+    $this->ban(TestCase::VISITOR);
+    config(['honeypot-banner.enabled' => false]);
+    $queries = 0;
+    DB::listen(function () use (&$queries) {
+        $queries++;
+    });
+
+    $this->artisan('cache:clear')->assertSuccessful();
+
+    expect($queries)->toBe(0);
 });

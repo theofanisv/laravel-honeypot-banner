@@ -40,6 +40,12 @@ class HoneypotBannerServiceProvider extends ServiceProvider
             }
         });
 
+        // `cache:clear` empties the store that the bans are read from, and `optimize:clear`, part of most
+        // deployments, runs it. The table still holds every ban, so they go back in.
+        $this->app->make('events')->listen('cache:cleared', static function (): void {
+            app(HoneypotBanner::class)->restore();
+        });
+
         // Appended, not prepended: it has to run after TrustProxies to see the visitor's own address.
         if (config('honeypot-banner.enabled') && config('honeypot-banner.global')) {
             $this->app->make(Kernel::class)->pushMiddleware(BlockBannedIps::class);

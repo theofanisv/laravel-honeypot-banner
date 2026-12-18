@@ -5,6 +5,7 @@ namespace Theograms\HoneypotBanner;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\IpUtils;
 use Theograms\HoneypotBanner\Models\HoneypotBan;
@@ -92,6 +93,27 @@ class HoneypotBanner
         $this->cache()->forget($this->strikesKey($ip));
 
         return $wasBanned;
+    }
+
+    /**
+     * Puts every recorded ban back into the cache, which has just been emptied. Before the migration has run, as on
+     * a first deployment, there is none to put back.
+     *
+     * It writes to the raw store, as `isBanned()` reads it: the repository would fire a cache event for every ban.
+     */
+    public function restore(): void
+    {
+        rescue(function (): void {
+            if (! config('honeypot-banner.enabled') || ! Schema::hasTable('honeypot_bans')) {
+                return;
+            }
+
+            $store = $this->cache()->getStore();
+
+            foreach (HoneypotBan::query()->pluck('ip') as $ip) {
+                $store->forever($this->banKey($ip), true);
+            }
+        });
     }
 
     /**

@@ -2,6 +2,12 @@
 
 All notable changes to `laravel-honeypot-banner` will be documented in this file.
 
+## v1.1.0 - 2026-12-18
+
+### Changed
+- Bans survive `php artisan cache:clear` and `optimize:clear`. The package writes them back into the cache from the
+  `honeypot_bans` table as soon as Laravel has cleared it. Until now they were lifted until each bot probed again.
+
 ## v1.0.0 - 2026-12-17
 
 ### Added

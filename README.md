@@ -22,7 +22,8 @@ empty 403.
 - **Three hits ban the IP.** The hits are kept in the cache, with their paths, and forgotten six hours after the
   latest one.
 - **A ban is a cache entry and a table row.** The middleware reads only the cache, once per request. The
-  `honeypot_bans` table keeps the record: the IP, the requests that got it banned and its user agent.
+  `honeypot_bans` table keeps the record: the IP, the requests that got it banned and its user agent. After a
+  `cache:clear`, the package writes the cache entries back from it.
 
 ## Requirements
 
@@ -183,12 +184,25 @@ The check reads one cache key on every request, so the store decides what it cos
 
 ### Deployments and `cache:clear`
 
-By default the package uses your default cache store. `php artisan cache:clear` flushes that store, and so does
-`optimize:clear`, which many deployment scripts run. The bans are then lifted until each bot probes again: it is
-banned on its next three probes, typically within a second, and its first record is kept.
+`php artisan cache:clear` empties the cache, and so does `optimize:clear`, which many deployment scripts run. Bans
+survive both. When Laravel announces that the cache was cleared, the package writes every ban back from its table,
+before the command ends. That is one query and one cache write per ban, and nothing on a request.
 
-To keep bans across deployments, give the package a store of its own. With Redis, that is a connection on its own
-database:
+- **Hits are not put back.** An IP that had asked for one or two honeypots starts from zero.
+- **Before the package's migration has run,** as on a first deployment, there is nothing to put back and nothing is
+  reported.
+- **If the database cannot be reached,** the error is reported and the command still succeeds. The bans then come
+  back as each bot probes again.
+- **With the `file` store,** the entries are written by the user who runs the command. Run it as your web server's
+  user, as with any command that writes to the cache.
+
+The package hears of nothing else that empties the cache: `Cache::flush()` in your code, `redis-cli FLUSHDB`, a Redis
+restart without persistence, or another app's `cache:clear` on a Redis database the two share. The bans are then
+lifted until each bot probes again: it is banned on its next three probes, typically within a second, and its first
+record is kept.
+
+A store of its own keeps the bans away from whatever empties only the default store, such as `Cache::flush()` or
+another app's `cache:clear`. With Redis, that is a connection on its own database:
 
 ```php
 // config/database.php, under 'redis'
@@ -235,6 +249,7 @@ Measured on PHP 8.3 with opcache and a local Redis.
 | The ban check, when nothing else in the request uses Redis | up to 0.5 ms, for Laravel's Redis client and its connection |
 | A response that is not a 404 | one comparison |
 | A 404 on an ordinary path | about 20 µs to walk the list, with no cache or database call |
+| Writing the bans back after `cache:clear` | about 0.2 s for 10,000 bans, in the command and not in a request |
 | Memory of one ban in Redis | 126 bytes |
 | Memory of one IP's hits in Redis | 328 bytes for two hits |
 
