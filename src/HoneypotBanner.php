@@ -4,6 +4,7 @@ namespace Theograms\HoneypotBanner;
 
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -13,13 +14,15 @@ use Theograms\HoneypotBanner\Models\HoneypotBan;
 class HoneypotBanner
 {
     /**
-     * Whether requests from the IP are to be refused. A cache that cannot be read refuses nobody.
+     * Whether the request, which comes from the IP, is to be refused: the IP is banned and not whitelisted, and
+     * the request is not signed in on one of the `guards`. A cache that cannot be read refuses nobody.
      */
     public function refuses(?string $ip): bool
     {
         return $ip !== null
             && config('honeypot-banner.enabled')
-            && rescue(fn (): bool => $this->isBanned($ip) && ! $this->isWhitelisted($ip), false);
+            && rescue(fn (): bool => $this->isBanned($ip) && ! $this->isWhitelisted($ip), false)
+            && ! $this->isSignedIn();
     }
 
     /**
@@ -114,6 +117,18 @@ class HoneypotBanner
                 $store->forever($this->banKey($ip), true);
             }
         });
+    }
+
+    /**
+     * Whether the request is signed in on one of the `guards`. Only a banned IP's request is asked.
+     *
+     * A guard that cannot answer exempts nobody: it reads what the request sends, so its failure must not lift
+     * the ban. An empty name is left out, because Laravel reads it as the default guard.
+     */
+    private function isSignedIn(): bool
+    {
+        return rescue(fn (): bool => collect(config('honeypot-banner.guards'))->filter()
+            ->contains(fn (string $guard): bool => Auth::guard($guard)->check()), false);
     }
 
     /**

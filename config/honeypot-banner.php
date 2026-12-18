@@ -56,6 +56,16 @@ return [
     ],
 
     /*
+     * Auth guards of config/auth.php whose signed-in requests are never refused, even from a banned IP. Empty:
+     * nobody is exempt. HONEYPOT_BANNER_GUARDS lists them, separated by commas. A guard that reads the request
+     * itself, like the `token` driver, works everywhere. A session guard works only where the middleware runs
+     * after the session middleware, so never with `global`. Leave out a guard that anyone can sign in on.
+     */
+    'guards' => [
+        ...array_filter(array_map('trim', explode(',', (string) env('HONEYPOT_BANNER_GUARDS', '')))),
+    ],
+
+    /*
      * More honeypot paths, on top of the package's own list in resources/honeypots.php. A `*` may open or close
      * a pattern: '/x' is that exact path, '/x*' a prefix, '*x' a suffix and '*x*' anywhere in the path.
      */

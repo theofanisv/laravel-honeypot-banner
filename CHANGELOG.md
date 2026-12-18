@@ -2,6 +2,14 @@
 
 All notable changes to `laravel-honeypot-banner` will be documented in this file.
 
+## v1.2.0 - 2026-12-18
+
+### Added
+- `guards` (`HONEYPOT_BANNER_GUARDS`): auth guards whose signed-in requests are never refused, even from a banned IP.
+  The list is empty by default. Only a banned IP's request is asked, so every other request costs what it did. A
+  guard that reads the request itself, like the `token` driver, works with `global` too. A session guard works only
+  where the middleware runs after the session middleware.
+
 ## v1.1.0 - 2026-12-18
 
 ### Changed

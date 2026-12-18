@@ -21,9 +21,10 @@ empty 403.
   [list](resources/honeypots.php) ships with the package.
 - **Three hits ban the IP.** The hits are kept in the cache, with their paths, and forgotten six hours after the
   latest one.
-- **A ban is a cache entry and a table row.** The middleware reads only the cache, once per request. The
-  `honeypot_bans` table keeps the record: the IP, the requests that got it banned and its user agent. After a
-  `cache:clear`, the package writes the cache entries back from it.
+- **A ban is a cache entry and a table row.** The middleware reads only the cache, once per request, and asks the
+  [guards](#letting-signed-in-requests-through) you list only for a banned IP. The `honeypot_bans` table keeps the
+  record: the IP, the requests that got it banned and its user agent. After a `cache:clear`, the package writes the
+  cache entries back from it.
 
 ## Requirements
 
@@ -71,6 +72,33 @@ Route::middleware('honeypot')->group(function () {
 With `global` off, a banned IP still gets ordinary 404s for its probes and reaches every route that lacks the
 middleware.
 
+### Letting signed-in requests through
+
+A ban is on an address, and several people or devices may share one. To keep refusing the address while a request
+that proves who it comes from passes, list the auth guards that count:
+
+```dotenv
+HONEYPOT_BANNER_GUARDS=api
+```
+
+A request from a banned IP then passes when it is signed in on one of them. The names are guards of your
+`config/auth.php`, separated by commas. The list is empty by default, so nobody is exempt.
+
+- **Only a banned IP's request is asked.** Every other request costs what it did: one cache read.
+- **A guard that reads the request itself works everywhere,** with `global` too. Laravel's `token` driver is one. A
+  banned IP's request that sends a token then costs that guard's lookup, usually one query. A route that signs the
+  request in on the same guard afterwards runs no second one.
+- **A session guard works only where the middleware runs after the session middleware:** on a route of the `web`
+  group, or listed after it, as in `['web', 'honeypot']`. It never works with `global`, which refuses a banned IP
+  before Laravel reads the session. Behind the session middleware, a refused request has already started a session,
+  as every request there does without this package.
+- **Signing in is not exempt.** A request that is not signed in yet is refused like any other, so nobody signs in
+  from a banned address on a page the middleware covers. Whitelist the address or [lift the ban](#lifting-a-ban).
+- **List only guards whose users you chose.** Where anyone can register, or where the app signs its visitors in by
+  itself as a guest, a bot gets through the same way.
+- **A guard that cannot answer exempts nobody.** A misspelt name or an unreachable user table is reported, and the
+  request is refused.
+
 ## Configuration
 
 Every setting has an environment variable. To edit the file itself, publish it:
@@ -88,6 +116,7 @@ php artisan vendor:publish --tag=honeypot-banner-config
 | `status` | `HONEYPOT_BANNER_STATUS` | `403` | The status a banned IP gets, with an empty body. |
 | `cache_store` | `HONEYPOT_BANNER_CACHE_STORE` | default store | The cache store that holds the hits and the bans. |
 | `whitelist` | `HONEYPOT_BANNER_WHITELIST` | local and private ranges | IPs and CIDR ranges that are never counted and never refused. The variable adds to the list, separated by commas. |
+| `guards` | `HONEYPOT_BANNER_GUARDS` | none | Auth guards whose signed-in requests are never refused, separated by commas. See [Letting signed-in requests through](#letting-signed-in-requests-through). |
 | `extra` | | `[]` | More honeypot patterns. |
 | `except` | | `[]` | Paths that never count. |
 
@@ -154,6 +183,8 @@ an office or a campus shares one too. A person who later gets a banned address i
 an address that one infected machine got banned.
 
 - Whitelist the addresses of your own offices and branches.
+- Let the requests of your signed-in users or devices through with
+  [`guards`](#letting-signed-in-requests-through).
 - Lift a ban with [`honeypot:unban`](#lifting-a-ban).
 
 ### A domain with a past
@@ -247,6 +278,7 @@ Measured on PHP 8.3 with opcache and a local Redis.
 | The ban check, on the default store, when the request already uses it | about 35 µs |
 | The ban check, on a Redis store of its own | about 100 µs: a second connection per request |
 | The ban check, when nothing else in the request uses Redis | up to 0.5 ms, for Laravel's Redis client and its connection |
+| A listed guard, asked only for a banned IP's request | that guard's own lookup: one query for the `token` driver (counted, not timed) |
 | A response that is not a 404 | one comparison |
 | A 404 on an ordinary path | about 20 µs to walk the list, with no cache or database call |
 | Writing the bans back after `cache:clear` | about 0.2 s for 10,000 bans, in the command and not in a request |
@@ -283,7 +315,9 @@ HoneypotBan::query()->latest()->get(['ip', 'hits', 'user_agent', 'created_at']);
 
 ## Good to know
 
-- **A cache or database failure never blocks a request.** The error is reported and the request goes on.
+- **A cache or database failure never blocks a request.** The error is reported and the request goes on. One
+  failure does the opposite on purpose: a listed [guard](#letting-signed-in-requests-through) that cannot answer
+  exempts nobody.
 - **IPv6 addresses are banned one at a time.** A bot that owns a whole range can move to another address.
 - **Telescope** records a refused request like any other failed one, if its filter keeps those.
 

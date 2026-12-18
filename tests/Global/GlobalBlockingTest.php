@@ -32,3 +32,19 @@ it('lets a banned IP through while the package is disabled', function () {
 
     $visitor->get('/open')->assertOk();
 });
+
+it('lets a request from a banned IP through when it is signed in on a listed guard', function () {
+    $this->addTokenGuard('api', 'the-token');
+    config(['honeypot-banner.guards' => ['api']]);
+    $visitor = $this->ban(TestCase::VISITOR);
+
+    $visitor->withToken('the-token')->get('/open')->assertOk();
+});
+
+it('refuses a request from a banned IP that sends a wrong token for a listed guard', function () {
+    $this->addTokenGuard('api', 'the-token');
+    config(['honeypot-banner.guards' => ['api']]);
+    $visitor = $this->ban(TestCase::VISITOR);
+
+    $visitor->withToken('a-guess')->get('/open')->assertForbidden();
+});

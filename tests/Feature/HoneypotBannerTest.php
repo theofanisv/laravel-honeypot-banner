@@ -185,6 +185,18 @@ it('adds the comma-separated addresses of HONEYPOT_BANNER_WHITELIST to the white
         ->not->toContain('');
 });
 
+it('lists the guards of HONEYPOT_BANNER_GUARDS, separated by commas', function (string $value, array $guards) {
+    putenv("HONEYPOT_BANNER_GUARDS={$value}");
+
+    $config = require __DIR__.'/../../config/honeypot-banner.php';
+
+    putenv('HONEYPOT_BANNER_GUARDS');
+    expect($config['guards'])->toBe($guards);
+})->with([
+    'two guards, with spaces and a trailing comma' => [' api ,admin,', ['api', 'admin']],
+    'left empty' => ['', []],
+]);
+
 it('lets a banned IP through once it is whitelisted', function () {
     $visitor = $this->ban(TestCase::VISITOR);
 
@@ -268,6 +280,21 @@ it('reads the cache once and runs no query for an IP that is not banned', functi
     expect($queries)->toBe(0);
     Event::assertNotDispatched(CacheHit::class);
     Event::assertNotDispatched(CacheMissed::class);
+});
+
+it('reads the cache once and runs no query for a signed-in request from an IP that is not banned', function () {
+    $store = $this->useCacheStore(new CountingStore);
+    $this->addTokenGuard('api', 'the-token');
+    config(['honeypot-banner.guards' => ['api']]);
+    $queries = 0;
+    DB::listen(function () use (&$queries) {
+        $queries++;
+    });
+
+    $this->visitingFrom(TestCase::VISITOR)->withToken('the-token')->get('/guarded')->assertOk();
+
+    expect($store->reads)->toBe(1);
+    expect($queries)->toBe(0);
 });
 
 it('touches neither the cache nor the database for a response that is not a 404', function () {
